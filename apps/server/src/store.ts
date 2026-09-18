@@ -17,6 +17,7 @@ export type ItemId = string;
 export interface ShoppingItem {
   id: ItemId;
   name: string;
+  position: number;
   amount: string;
   collected: boolean;
   createdAt: number;
@@ -65,12 +66,13 @@ export type OperationKind =
   | 'item:add'
   | 'item:update'
   | 'item:delete'
+  | 'list:reorder'
   | 'list:clear'
   | 'list:rename'
   | 'list:delete';
 
 const OPERATION_KINDS: OperationKind[] = [
-  'item:add', 'item:update', 'item:delete', 'list:clear', 'list:rename', 'list:delete',
+  'item:add', 'item:update', 'item:delete', 'list:reorder', 'list:clear', 'list:rename', 'list:delete',
 ];
 
 export interface StoreOperation {
@@ -268,6 +270,7 @@ export class Store {
       listItems.push({
         id: row.id,
         name: row.name,
+        position: row.position,
         amount: row.amount,
         collected: Boolean(row.collected),
         createdAt: row.createdAt,
@@ -275,6 +278,9 @@ export class Store {
         by: row.by ?? null,
         lastEditedBy: row.lastEditedBy ?? null,
       });
+      listItems.sort((left, right) => left.position - right.position
+        || left.createdAt - right.createdAt
+        || left.id.localeCompare(right.id));
       itemsByList.set(row.listId, listItems);
     }
 
@@ -526,6 +532,7 @@ export class Store {
     const item: ShoppingItem = {
       id: rid(8),
       name: cleanName,
+      position: list.items.reduce((max, candidate) => Math.max(max, candidate.position), -1) + 1,
       amount: cleanText(amount, 40),
       collected: false,
       createdAt: now,
@@ -538,6 +545,7 @@ export class Store {
       id: item.id,
       listId: list.id,
       name: item.name,
+      position: item.position,
       amount: item.amount,
       collected: item.collected,
       createdAt: item.createdAt,
@@ -668,6 +676,7 @@ export class Store {
       let deletedItemId: string | null = null;
       let clearAt: number | null = null;
       let renamedTo: string | null = null;
+      let reorderedItemIds: string[] | null = null;
       let notification: NotificationEvent | undefined;
 
       if (!list) {
@@ -696,6 +705,7 @@ export class Store {
             const item: ShoppingItem = {
               id: rid(8),
               name,
+              position: list.items.reduce((max, candidate) => Math.max(max, candidate.position), -1) + 1,
               amount: cleanText(itemPayload.amount, 40),
               collected: false,
               createdAt: now,
@@ -705,7 +715,7 @@ export class Store {
             };
             const nextRevision = revision + 1;
             tx.insert(schema.items).values({
-              id: item.id, listId, name: item.name, amount: item.amount,
+              id: item.id, listId, name: item.name, position: item.position, amount: item.amount,
               collected: item.collected, createdAt: item.createdAt,
               updatedAt: item.updatedAt, by: item.by, lastEditedBy: item.lastEditedBy,
             }).run();
@@ -795,6 +805,32 @@ export class Store {
             break;
           }
 
+          case 'list:reorder': {
+            const itemIds = operation.payload.itemIds;
+            if (!Array.isArray(itemIds) || itemIds.some((itemId) => typeof itemId !== 'string')
+              || new Set(itemIds).size !== itemIds.length) {
+              ack = rejected(operation, revision, 'invalid-payload', 'The item order is invalid.');
+              break;
+            }
+            const currentIds = list.items.map((item) => item.id);
+            const currentIdSet = new Set(currentIds);
+            const requestedIds = itemIds.filter((itemId) => currentIdSet.has(itemId));
+            const requestedIdSet = new Set(requestedIds);
+            const orderedIds = [...requestedIds, ...currentIds.filter((itemId) => !requestedIdSet.has(itemId))];
+            if (orderedIds.length !== currentIds.length || orderedIds.every((itemId, index) => itemId === currentIds[index])) {
+              ack = rejected(operation, revision, 'invalid-operation', 'The item order did not change.');
+              break;
+            }
+            orderedIds.forEach((itemId, position) => {
+              tx.update(schema.items).set({ position })
+                .where(and(eq(schema.items.id, itemId), eq(schema.items.listId, listId))).run();
+            });
+            reorderedItemIds = orderedIds;
+            ack = { t: 'ack', opId: operation.operationId, status: 'accepted', revision: revision + 1 };
+            accepted = true;
+            break;
+          }
+
           case 'list:clear':
             clearAt = now;
             tx.delete(schema.items).where(eq(schema.items.listId, listId)).run();
@@ -862,7 +898,7 @@ export class Store {
         terminal,
         processedAt: now,
       }).run();
-      return { ack, accepted, terminal, changedItem, deletedItemId, clearAt, renamedTo, notification, notificationRecipients: deletionRecipients };
+      return { ack, accepted, terminal, changedItem, deletedItemId, clearAt, renamedTo, reorderedItemIds, notification, notificationRecipients: deletionRecipients };
     });
 
     // Only update the compatibility projection after the transaction commits.
@@ -877,6 +913,11 @@ export class Store {
           else current.items[index] = result.changedItem;
         }
         if (result.deletedItemId) current.items = current.items.filter((item) => item.id !== result.deletedItemId);
+        if (result.reorderedItemIds) {
+          const itemsById = new Map(current.items.map((item) => [item.id, item] as const));
+          current.items = result.reorderedItemIds.map((itemId) => itemsById.get(itemId)).filter((item): item is ShoppingItem => Boolean(item));
+          current.items.forEach((item, position) => { item.position = position; });
+        }
         if (result.clearAt !== null) {
           current.items = [];
           current.clearedAt = result.clearAt;

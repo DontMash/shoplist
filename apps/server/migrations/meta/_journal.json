@@ -36,6 +36,13 @@
       "when": 1789334610756,
       "tag": "0004_premium_natasha_romanoff",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1789765733876,
+      "tag": "0005_vengeful_beast",
+      "breakpoints": true
     }
   ]
 }

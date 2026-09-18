@@ -36,7 +36,7 @@ export const itemSchema = z.object({
 export const itemEditSchema = itemSchema;
 
 export const preferencesSchema = z.object({
-  sort: z.enum(['created-asc', 'created-desc', 'name-asc', 'name-desc']),
+  sort: z.enum(['manual', 'created-asc', 'created-desc', 'name-asc', 'name-desc']),
   groupCollected: z.boolean(),
 });
 

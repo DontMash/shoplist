@@ -9,6 +9,7 @@ export type OperationKind =
   | 'item:add'
   | 'item:update'
   | 'item:delete'
+  | 'list:reorder'
   | 'list:clear'
   | 'list:rename'
   | 'list:delete';
@@ -193,6 +194,9 @@ function connectRpc(options: SessionConnectionOptions, socket: WebSocket): Sessi
       case 'item:delete':
         request = client.item.delete({ ...common, id: String(operation.payload.id || '') }, requestOptions);
         break;
+      case 'list:reorder':
+        request = client.list.reorder({ ...common, itemIds: Array.isArray(operation.payload.itemIds) ? operation.payload.itemIds.map(String) : [] }, requestOptions);
+        break;
       case 'list:clear':
         request = client.list.clear(common, requestOptions);
         break;
@@ -276,6 +280,8 @@ function toWireOperation(operation: ClientOperation): Record<string, unknown> {
       return { t: kind, opId, id: payload.id, patch: payload.patch };
     case 'item:delete':
       return { t: kind, opId, id: payload.id };
+    case 'list:reorder':
+      return { t: kind, opId, itemIds: payload.itemIds };
     case 'list:rename':
       return { t: kind, opId, name: payload.name };
     case 'list:delete':

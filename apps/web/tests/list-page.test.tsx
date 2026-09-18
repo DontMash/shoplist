@@ -7,6 +7,7 @@ import { DialogHost } from '../src/components/dialog-host';
 import { ListPage } from '../src/pages/list-page';
 import { useParticipantStore } from '../src/stores/participant-store';
 import { useSavedListsStore } from '../src/stores/saved-lists-store';
+import { usePreferencesStore } from '../src/stores/preferences-store';
 
 const snapshot = {
   list: { id: 'list-1', name: 'Groceries', createdAt: 1, revision: 0 },
@@ -63,6 +64,7 @@ describe('list page boundary', () => {
   beforeEach(() => {
     useParticipantStore.setState({ identity: { clientId: 'client-test', name: 'Alex' } });
     useSavedListsStore.setState({ lists: [{ id: 'list-1', name: 'Groceries', ownerToken: null, joinedAt: 1 }] });
+    usePreferencesStore.setState({ preferences: {} });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(rpcResponse(snapshot)));
     Object.defineProperty(window, 'WebSocket', { configurable: true, value: MockWebSocket });
   });
@@ -83,6 +85,26 @@ describe('list page boundary', () => {
     if (!breadRow) throw new Error('Bread row is missing');
     fireEvent.click(within(breadRow).getByRole('button', { name: 'Collect', pressed: false }));
     await waitFor(() => expect(within(breadRow).getByRole('button', { name: 'Collected', pressed: true })).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('moves an item with the keyboard action and switches to Manual atomically', async () => {
+    const twoItems = {
+      ...snapshot,
+      items: [
+        ...snapshot.items,
+        { id: 'item-2', name: 'Bread', amount: '', collected: false, createdAt: 2, lastEditedBy: 'client-test' },
+      ],
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(rpcResponse(twoItems)));
+    renderList();
+    expect(await screen.findByDisplayValue('Milk')).toBeInTheDocument();
+    const milk = screen.getByDisplayValue('Milk').closest('li');
+    if (!milk) throw new Error('Milk row is missing');
+    fireEvent.click(within(milk).getByRole('button', { name: 'Move Milk down' }));
+
+    await waitFor(() => expect([...document.querySelectorAll<HTMLLIElement>('.items > li')].map((row) => row.dataset.id))
+      .toEqual(['item-2', 'item-1']));
+    expect(usePreferencesStore.getState().preferences['list-1']?.sort).toBe('manual');
   });
 
   it('renders the item editor as a name-only badge', async () => {

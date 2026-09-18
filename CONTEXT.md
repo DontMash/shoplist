@@ -20,6 +20,14 @@ _Avoid_: item owner, author
 A participant's ongoing participation in a list, from a successful join until explicitly leaving or losing access. It is distinct from a list session, which may end and reconnect without changing membership.
 _Avoid_: presence, connection
 
+**Manual item order**:
+The shared order of list items chosen by participants through explicit reordering. It is distinct from a list session's display sort preference.
+_Avoid_: visual order, array order
+
+**Display sort preference**:
+A list session's local choice for deriving visible item order, including created-time, name, manual-order, and collected-grouping choices. It does not itself change shared list state.
+_Avoid_: item order, list order
+
 **List revision**:
 The ordered version of a list's accepted state, advanced by each committed mutation that changes that state. It is distinct from an event-stream cursor, which only tracks delivery progress.
 _Avoid_: event ID, notification history

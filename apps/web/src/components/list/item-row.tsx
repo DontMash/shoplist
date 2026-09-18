@@ -17,6 +17,9 @@ interface ItemRowProps {
   session: ListSession;
   askDelete: (item: ListItem) => void;
   editorName?: string;
+  onMove?: (direction: 'up' | 'down') => void;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
 }
 
 type EditableField = 'name' | 'amount';
@@ -24,7 +27,7 @@ type EditableField = 'name' | 'amount';
 type PendingValues = Record<EditableField, string | null>;
 type Timers = Record<EditableField, ReturnType<typeof setTimeout> | undefined>;
 
-export function ItemRow({ item, session, askDelete, editorName }: ItemRowProps) {
+export function ItemRow({ item, session, askDelete, editorName, onMove, canMoveUp = false, canMoveDown = false }: ItemRowProps) {
   const [offset, setOffset] = useState(0);
   const [swiping, setSwiping] = useState(false);
   const rowRef = useRef<HTMLLIElement>(null);
@@ -120,12 +123,19 @@ export function ItemRow({ item, session, askDelete, editorName }: ItemRowProps) 
   }, [swipeEnabled]);
 
   return (
-    <li ref={rowRef} className={cn('item', item.collected && 'collected', swiping && 'swiping')} data-id={item.id}>
+    <li ref={rowRef} className={cn('item', item.collected && 'collected', swiping && 'swiping')} data-id={item.id} data-collected={item.collected ? 'true' : 'false'}>
       <div className="item-swipe">
         <button type="button" className="swipe-action swipe-collect" onClick={collect}><Icon name="check" /><span>Collect</span></button>
         <button type="button" className="swipe-action swipe-delete" onClick={remove}><Icon name="trash" /><span>Delete</span></button>
         <div className="item-content" style={{ transform: `translateX(${offset}px)` }}>
           <div className="item-row1">
+            <button
+              type="button"
+              className="item-drag-handle"
+              data-drag-handle="true"
+              aria-label={`Reorder ${item.name}`}
+              title="Drag to reorder"
+            ><Icon name="grip" /></button>
             <itemForm.Field name="name">
               {(field) => (
                 <Field className="field-control item-field item-name-field" data-invalid={field.state.meta.errors.length > 0}>
@@ -165,6 +175,10 @@ export function ItemRow({ item, session, askDelete, editorName }: ItemRowProps) 
             <button type="button" className="chip chip-collected" aria-pressed={!!item.collected} onClick={collect}><Icon name="check" /><span>{item.collected ? "Collected" : "Collect"}</span></button>
             {editorName && <span className="item-editor-badge">{editorName}</span>}
             <span className="spacer" />
+            <div className="item-reorder-controls" aria-label={`Move ${item.name}`}>
+              <button type="button" className="icon-btn item-reorder-btn" aria-label={`Move ${item.name} up`} disabled={!canMoveUp} onClick={() => onMove?.('up')}><Icon name="arrow-up" /></button>
+              <button type="button" className="icon-btn item-reorder-btn" aria-label={`Move ${item.name} down`} disabled={!canMoveDown} onClick={() => onMove?.('down')}><Icon name="arrow-down" /></button>
+            </div>
             <Button type="button" variant="ghost" size="icon" className="icon-btn item-del" aria-label="Delete item" onClick={remove}><Icon name="trash" /></Button>
           </div>
         </div>

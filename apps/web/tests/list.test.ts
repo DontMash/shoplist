@@ -36,6 +36,19 @@ describe('frontend helpers', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps manual order while grouping collected items', () => {
+    const items: ListItem[] = [
+      { id: 'collected', name: 'Collected', createdAt: 1, collected: true },
+      { id: 'last', name: 'Last', createdAt: 3, collected: false },
+      { id: 'first', name: 'First', createdAt: 2, collected: false },
+    ];
+
+    expect(sortItems(items, { sort: 'manual', groupCollected: true }).map((item) => item.id))
+      .toEqual(['last', 'first', 'collected']);
+    expect(sortItems(items, { sort: 'manual', groupCollected: false }).map((item) => item.id))
+      .toEqual(['collected', 'last', 'first']);
+  });
+
   it('groups collected items and keeps sorting stable', () => {
     const items: ListItem[] = [
       { id: 'a', name: 'Bananas', createdAt: 1, collected: true },

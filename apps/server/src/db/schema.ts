@@ -34,6 +34,7 @@ export const items = sqliteTable('items', {
   id: text('id').primaryKey(),
   listId: text('list_id').notNull().references(() => lists.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
+  position: integer('position').notNull().default(0),
   amount: text('amount').notNull().default(''),
   collected: integer('collected', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at').notNull(),

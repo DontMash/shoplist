@@ -1,5 +1,7 @@
 import type { ComponentProps } from 'react';
 import {
+  IconArrowDown,
+  IconArrowUp,
   IconArrowsSort,
   IconBell,
   IconBellOff,
@@ -7,6 +9,7 @@ import {
   IconChevronLeft,
   IconCircleX,
   IconCopy,
+  IconGripVertical,
   IconDots,
   IconLogout,
   IconPencil,
@@ -28,6 +31,9 @@ export const ICONS = {
   clear: IconCircleX,
   leave: IconLogout,
   sort: IconArrowsSort,
+  grip: IconGripVertical,
+  'arrow-up': IconArrowUp,
+  'arrow-down': IconArrowDown,
   bell: IconBell,
   'bell-off': IconBellOff,
   cart: IconShoppingCart,

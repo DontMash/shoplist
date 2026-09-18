@@ -219,6 +219,7 @@ function publicItem(item: ShoppingItem): Item {
   return {
     id: item.id,
     name: item.name,
+    position: item.position,
     amount: item.amount,
     collected: item.collected,
     createdAt: item.createdAt,
@@ -365,6 +366,7 @@ export function createRpcRouter(deps: RpcDependencies) {
         };
       }),
       leave: implementer.list.leave.handler(({ input }) => ({ left: context.store.leaveMember(input.listId, input.clientId) })),
+      reorder: implementer.list.reorder.handler(({ input }) => runMutationProcedure(context.mutationWorkflow, input, 'list:reorder', { itemIds: input.itemIds })),
       clear: implementer.list.clear.handler(({ input }) => runMutationProcedure(context.mutationWorkflow, input, 'list:clear', {})),
       rename: implementer.list.rename.handler(({ input }) => runMutationProcedure(context.mutationWorkflow, input, 'list:rename', { name: input.name })),
       delete: implementer.list.delete.handler(({ input }) => runMutationProcedure(context.mutationWorkflow, input, 'list:delete', { ownerToken: input.ownerToken })),

@@ -1,4 +1,5 @@
 export const SORT_OPTIONS = [
+  ['manual', 'Manual order'],
   ['created-asc', 'Added first'],
   ['created-desc', 'Newest first'],
   ['name-asc', 'Name (A–Z)'],
@@ -12,6 +13,7 @@ export const SORT_VALUES = new Set<string>(SORT_OPTIONS.map(([value]) => value))
 export interface ListItem {
   id: string;
   name: string;
+  position?: number;
   amount?: string;
   collected?: boolean;
   createdAt?: number;
@@ -67,6 +69,7 @@ export function sortItems(items: ListItem[], preferences: ListPreferences): List
       if (preferences.groupCollected && Boolean(a.item.collected) !== Boolean(b.item.collected)) {
         return a.item.collected ? 1 : -1;
       }
+      if (preferences.sort === 'manual') return a.index - b.index;
       const order = preferences.sort === 'created-desc'
         ? (b.item.createdAt || 0) - (a.item.createdAt || 0)
         : preferences.sort === 'name-asc'
@@ -77,4 +80,14 @@ export function sortItems(items: ListItem[], preferences: ListPreferences): List
       return order || a.index - b.index;
     })
     .map(({ item }) => item);
+}
+
+export function moveItem(items: ListItem[], fromIndex: number, toIndex: number): ListItem[] {
+  if (fromIndex < 0 || fromIndex >= items.length || toIndex < 0 || toIndex >= items.length || fromIndex === toIndex) {
+    return items;
+  }
+  const next = [...items];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
 }

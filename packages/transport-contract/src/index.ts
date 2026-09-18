@@ -9,6 +9,7 @@ export const protocolVersionSchema = z.literal(PROTOCOL_VERSION);
 export const itemSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
+  position: z.number().int().nonnegative().optional(),
   amount: z.string(),
   collected: z.boolean(),
   createdAt: z.number().finite().optional(),
@@ -329,6 +330,17 @@ const itemDelete = procedureRoute({
   .output(mutationAckSchema)
   .errors(operationErrors);
 
+const listReorder = procedureRoute({
+  method: 'PATCH',
+  path: '/list/reorder',
+  operationId: 'list.reorder',
+  summary: 'Reorder list items',
+  description: 'Applies one identified manual item order and acknowledges the durable list revision.',
+})
+  .input(mutationInputSchema.extend({ itemIds: z.array(z.string().min(1)).max(1000) }))
+  .output(mutationAckSchema)
+  .errors(operationErrors);
+
 const listClear = procedureRoute({
   method: 'DELETE',
   path: '/list/clear',
@@ -363,7 +375,7 @@ const listDelete = procedureRoute({
   .errors(operationErrors);
 
 export const transportContract = oc.router({
-  list: { get: listGet, create: listCreate, leave: listLeave, clear: listClear, rename: listRename, delete: listDelete },
+  list: { get: listGet, create: listCreate, leave: listLeave, reorder: listReorder, clear: listClear, rename: listRename, delete: listDelete },
   push: { config: pushConfig, status: pushStatus, register: pushRegister, mute: pushMute, remove: pushRemove },
   qr: { generate: qrGenerate },
   listSession: { open: listSessionOpen, events: listSessionEvents },
@@ -387,6 +399,7 @@ export {
   itemUpdate,
   listClear,
   listCreate,
+  listReorder,
   listDelete,
   listGet,
   listLeave,

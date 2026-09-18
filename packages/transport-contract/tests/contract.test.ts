@@ -18,6 +18,7 @@ const procedureRoutes: ReadonlyArray<readonly [string, string, string]> = [
   ['list', 'get', 'GET'],
   ['list', 'create', 'POST'],
   ['list', 'leave', 'DELETE'],
+  ['list', 'reorder', 'PATCH'],
   ['list', 'clear', 'DELETE'],
   ['list', 'rename', 'PATCH'],
   ['list', 'delete', 'DELETE'],

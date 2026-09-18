@@ -292,6 +292,31 @@ h1, h2, h3, p { margin: 0; }
 .item.swiping { user-select: none; -webkit-user-select: none; }
 .item-row1 { display: flex; align-items: flex-start; gap: 6px; }
 .item-field { min-width: 0; }
+.item-drag-handle {
+  width: 28px;
+  height: 38px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.item-drag-handle:active { cursor: grabbing; }
+.item-drag-handle svg { width: 18px; height: 18px; }
+.item-drag-handle:hover { background: var(--chipbg); color: var(--ink); }
+.item-sortable-chosen { box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12); }
+.item-sortable-ghost { opacity: 0.35; }
+.item-sortable-drag { opacity: 0.96; }
+@media (prefers-reduced-motion: reduce) {
+  .item-sortable-chosen, .item-sortable-ghost, .item-sortable-drag { transition: none; }
+}
+
 .item-name-field { flex: 1; }
 .item-amount-field { width: 76px; }
 .item-field input { width: 100%; }
@@ -339,6 +364,10 @@ h1, h2, h3, p { margin: 0; }
   font-weight: 600;
 }
 .spacer { flex: 1; }
+.item-reorder-controls { display: inline-flex; gap: 2px; }
+.item-reorder-btn { width: 30px; height: 30px; }
+.item-reorder-btn svg { width: 16px; height: 16px; }
+.item-reorder-btn:disabled { opacity: 0.28; cursor: default; }
 
 .chip {
   display: inline-flex;

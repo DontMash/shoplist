@@ -83,6 +83,25 @@ describe('list session', () => {
     expect(noRevision.getSnapshot().revision).toBe(0);
   });
 
+  it('optimistically reorders items and rolls the order back when rejected', async () => {
+    const transport = new InMemoryListSessionTransport(snapshot([item('item-1'), item('item-2'), item('item-3')]));
+    const session = await sessionFor(transport);
+
+    const operationId = session.reorderItems(['item-3', 'item-1', 'item-2']);
+    expect(operationId).toBeTruthy();
+    expect(session.getSnapshot().items.map((entry) => entry.id)).toEqual(['item-3', 'item-1', 'item-2']);
+    expect(sent(transport, 'list:reorder')).toMatchObject({ payload: { itemIds: ['item-3', 'item-1', 'item-2'] } });
+
+    transport.deliverAck({ opId: operationId!, status: 'rejected', revision: 0, reason: 'invalid-operation' });
+    expect(session.getSnapshot().items.map((entry) => entry.id)).toEqual(['item-1', 'item-2', 'item-3']);
+
+    const accepted = session.reorderItems(['item-2', 'item-3', 'item-1']);
+    transport.deliverAck({ opId: accepted!, status: 'accepted', revision: 1 });
+    transport.deliverSnapshot(snapshot([item('item-2'), item('item-3'), item('item-1')], 1));
+    expect(session.getSnapshot()).toMatchObject({ pending: false, revision: 1 });
+    expect(session.getSnapshot().items.map((entry) => entry.id)).toEqual(['item-2', 'item-3', 'item-1']);
+  });
+
   it('optimistically replaces an add identity and waits before sending dependent edits', async () => {
     const transport = new InMemoryListSessionTransport(snapshot([]));
     const session = await sessionFor(transport);

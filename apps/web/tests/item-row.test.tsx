@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ItemRow } from '../src/components/list/item-row';
 import type { ListSession } from '../src/lib/list-session';
@@ -50,6 +50,17 @@ describe('item touch interaction boundary', () => {
     render(<ItemRow item={item} session={session} askDelete={vi.fn()} />);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(interactMock).not.toHaveBeenCalled();
+  });
+
+  it('exposes drag and keyboard reorder controls', () => {
+    setPointerCapability(false);
+    const onMove = vi.fn();
+    render(<ItemRow item={item} session={session} askDelete={vi.fn()} onMove={onMove} canMoveDown />);
+
+    expect(screen.getByRole('button', { name: 'Reorder Milk' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Move Milk up' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Milk down' }));
+    expect(onMove).toHaveBeenCalledWith('down');
   });
 
   it('shows the editor name as a name-only badge when attribution resolves', () => {

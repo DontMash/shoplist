@@ -111,7 +111,7 @@ interface SnapshotMessage {
 }
 
 const MAX_PENDING = 200;
-const STRUCTURAL_KINDS = new Set<OperationKind>(['item:add', 'item:delete', 'list:clear', 'list:rename', 'list:delete']);
+const STRUCTURAL_KINDS = new Set<OperationKind>(['item:add', 'item:delete', 'list:reorder', 'list:clear', 'list:rename', 'list:delete']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -135,10 +135,11 @@ function normalizeOnline(value: unknown): SessionParticipant[] | null {
   return participants.some((participant) => participant === null) ? null : participants as SessionParticipant[];
 }
 
-function normalizeItem(value: unknown): ListItem | null {
+function normalizeItem(value: unknown, fallbackPosition = 0): ListItem | null {
   if (!isRecord(value) || typeof value.id !== 'string' || !value.id || typeof value.name !== 'string' || !value.name) {
     return null;
   }
+  if (value.position !== undefined && (typeof value.position !== 'number' || !Number.isInteger(value.position) || value.position < 0)) return null;
   if (value.amount !== undefined && typeof value.amount !== 'string') return null;
   if (value.collected !== undefined && typeof value.collected !== 'boolean') return null;
   if (value.createdAt !== undefined && (typeof value.createdAt !== 'number' || !Number.isFinite(value.createdAt))) return null;
@@ -147,9 +148,11 @@ function normalizeItem(value: unknown): ListItem | null {
   if (value.lastEditedBy !== undefined && value.lastEditedBy !== null && typeof value.lastEditedBy !== 'string') return null;
   const amount = value.amount as string | undefined;
   const collected = value.collected as boolean | undefined;
+  const position = value.position === undefined ? fallbackPosition : value.position as number;
   return {
     id: value.id,
     name: value.name,
+    position,
     amount: amount === undefined ? '' : amount,
     collected: collected === undefined ? false : collected,
     ...(value.createdAt === undefined ? {} : { createdAt: value.createdAt as number }),
@@ -172,7 +175,7 @@ function normalizeBase(id: string, response: unknown): BaseState | null {
   }
   const revision = list.revision === undefined ? 0 : list.revision;
   if (typeof revision !== 'number' || !Number.isInteger(revision) || revision < 0) return null;
-  const items = response.items.map(normalizeItem);
+  const items = response.items.map((item, index) => normalizeItem(item, index));
   const members = normalizeMembers(response.members);
   if (items.some((item) => item === null) || members === null) return null;
   return {
@@ -216,6 +219,7 @@ export interface ListSession {
   updateItem(itemId: string, patch: ItemUpdate): string | null;
   collectItem(itemId: string, collected?: boolean): string | null;
   deleteItem(itemId: string): string | null;
+  reorderItems(itemIds: string[]): string | null;
   clearList(): string | null;
   renameList(name: string): string | null;
   deleteList(ownerToken?: string | null): string | null;
@@ -405,6 +409,21 @@ class ListSessionImpl implements ListSession {
     const canonicalId = this.translateId(itemId);
     this.enqueue({ operationId, kind: 'item:delete', payload: { id: canonicalId }, state: 'queued' });
     this.optimisticDelete(canonicalId);
+    this.reconcile();
+    this.pump();
+    return operationId;
+  }
+
+  public reorderItems(itemIds: string[]): string | null {
+    const currentIds = this.visibleItems().map((item) => item.id);
+    const currentIdSet = new Set(currentIds);
+    const requestedIds = itemIds.map((itemId) => this.translateId(itemId));
+    const uniqueRequestedIds = [...new Set(requestedIds)].filter((itemId) => currentIdSet.has(itemId));
+    const requestedIdSet = new Set(uniqueRequestedIds);
+    const orderedIds = [...uniqueRequestedIds, ...currentIds.filter((itemId) => !requestedIdSet.has(itemId))];
+    if (orderedIds.length !== currentIds.length || orderedIds.every((itemId, index) => itemId === currentIds[index])) return null;
+    const operationId = this.randomId();
+    this.enqueue({ operationId, kind: 'list:reorder', payload: { itemIds: orderedIds }, state: 'queued' });
     this.reconcile();
     this.pump();
     return operationId;
@@ -617,6 +636,9 @@ class ListSessionImpl implements ListSession {
   private translatePendingIds(from: string, to: string): void {
     for (const operation of this.pendingOperations) {
       if (operation.payload.id === from) operation.payload.id = to;
+      if (Array.isArray(operation.payload.itemIds)) {
+        operation.payload.itemIds = operation.payload.itemIds.map((itemId) => itemId === from ? to : itemId);
+      }
       if (isRecord(operation.payload.patch) && operation.payload.patch.id === from) operation.payload.patch.id = to;
     }
   }
@@ -671,6 +693,14 @@ class ListSessionImpl implements ListSession {
   }
 
   private waitingForIdentity(operation: PendingOperation): boolean {
+    if (operation.kind === 'list:reorder' && Array.isArray(operation.payload.itemIds)) {
+      const itemIds = operation.payload.itemIds;
+      const translatedIds = itemIds.map((itemId) => typeof itemId === 'string' ? this.translateId(itemId) : itemId);
+      operation.payload.itemIds = translatedIds;
+      return translatedIds.some((itemId) => typeof itemId === 'string' && this.pendingOperations.some((candidate) => (
+        candidate.kind === 'item:add' && candidate.tempItemId === itemId && !(candidate.state === 'accepted' && candidate.serverItemId)
+      )));
+    }
     if ((operation.kind !== 'item:update' && operation.kind !== 'item:delete') || typeof operation.payload.id !== 'string') return false;
     const id = operation.payload.id;
     const add = this.pendingOperations.find((candidate) => candidate.kind === 'item:add' && candidate.tempItemId === id);
@@ -724,6 +754,18 @@ class ListSessionImpl implements ListSession {
         case 'item:delete':
           items.delete(this.translateId(String(operation.payload.id || '')));
           break;
+        case 'list:reorder': {
+          const itemIds = Array.isArray(operation.payload.itemIds) ? operation.payload.itemIds : [];
+          const ordered = new Map<string, ListItem>();
+          for (const itemId of itemIds) {
+            const item = items.get(this.translateId(String(itemId)));
+            if (item && !ordered.has(item.id)) ordered.set(item.id, item);
+          }
+          for (const [id, item] of items) if (!ordered.has(id)) ordered.set(id, item);
+          items.clear();
+          for (const [id, item] of ordered) items.set(id, item);
+          break;
+        }
         case 'list:clear':
           items.clear();
           break;

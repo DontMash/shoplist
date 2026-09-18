@@ -10,6 +10,7 @@ import { Input } from '../components/ui/input';
 import { FieldError } from '../components/shared/field-error';
 import { Icon } from '../components/shared/icon';
 import { ItemRow } from '../components/list/item-row';
+import { SortableItemList } from '../components/list/sortable-item-list';
 import { useDialogStore } from '../stores/dialog-store';
 import { DEFAULT_LIST_PREFERENCES, usePreferencesStore } from '../stores/preferences-store';
 import { useParticipantStore } from '../stores/participant-store';
@@ -18,7 +19,7 @@ import { notify } from '../components/notification-toaster';
 import { getListSessionCollection, createListSession, type SessionStatus } from '../lib/list-session';
 import { getNotificationStatus, enableNotifications, muteNotifications, unmuteNotifications, type NotificationStatus } from '../lib/push-notifications';
 import { listQueryKey } from '../lib/api';
-import { initials, sortItems, type ListItem, type ListPreferences } from '../lib/list';
+import { initials, moveItem, sortItems, type ListItem, type ListPreferences } from '../lib/list';
 import { itemSchema } from '../lib/schemas';
 
 function sessionStatusLabel(status: SessionStatus): string {
@@ -74,6 +75,7 @@ export function ListPage({ id }: { id: string }) {
   const addNameRef = useRef<HTMLInputElement>(null);
   const terminalHandled = useRef(false);
   const outcomeHandled = useRef<string | null>(null);
+  const pendingReorder = useRef<{ operationId: string; previousPreferences: ListPreferences } | null>(null);
   const [notificationStatus, setNotificationStatus] = useState<NotificationStatus | null>(null);
 
   const session = useMemo(() => createListSession({
@@ -84,6 +86,23 @@ export function ListPage({ id }: { id: string }) {
     queryClient,
   }), [entry?.ownerToken, id, identity.clientId, identity.name, queryClient]);
   const sessionState = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
+  const rejectedReorder = sessionState.outcome?.kind === 'rejected'
+    && sessionState.outcome.operationKind === 'list:reorder'
+    && pendingReorder.current?.operationId === sessionState.outcome.operationId
+    ? pendingReorder.current
+    : null;
+  useEffect(() => {
+    if (!rejectedReorder) return;
+    setPreferences(id, rejectedReorder.previousPreferences);
+    pendingReorder.current = null;
+  }, [id, rejectedReorder, setPreferences]);
+  useEffect(() => {
+    const outcome = sessionState.outcome;
+    if (outcome?.kind === 'accepted' && outcome.operationKind === 'list:reorder'
+      && pendingReorder.current?.operationId === outcome.operationId) {
+      pendingReorder.current = null;
+    }
+  }, [sessionState.outcome]);
   const liveItems = useLiveQuery(getListSessionCollection(session));
   const collectionItems: ListItem[] = liveItems.data as ListItem[];
   const list = sessionState.list
@@ -145,7 +164,21 @@ export function ListPage({ id }: { id: string }) {
     return () => { active = false; };
   }, [id, identity.clientId, sessionState.status]);
 
-  const items = useMemo(() => sortItems(list?.items || [], preferences), [list, preferences]);
+  const displayPreferences = rejectedReorder?.previousPreferences || preferences;
+  const items = useMemo(() => sortItems(list?.items || [], displayPreferences), [displayPreferences, list]);
+  const applyReorder = useCallback((itemIds: string[]) => {
+    const operationId = session.reorderItems(itemIds);
+    if (!operationId) return;
+    pendingReorder.current = { operationId, previousPreferences: displayPreferences };
+    setPreferences(id, { ...displayPreferences, sort: 'manual' });
+  }, [displayPreferences, id, session, setPreferences]);
+  const moveByKeyboard = useCallback((itemId: string, direction: 'up' | 'down') => {
+    const index = items.findIndex((item) => item.id === itemId);
+    const target = direction === 'up' ? index - 1 : index + 1;
+    if (index < 0 || target < 0 || target >= items.length) return;
+    if (displayPreferences.groupCollected && Boolean(items[index].collected) !== Boolean(items[target].collected)) return;
+    applyReorder(moveItem(items, index, target).map((item) => item.id));
+  }, [applyReorder, displayPreferences.groupCollected, items]);
   const memberNames = useMemo(() => new Map(sessionState.members.map((member) => [member.clientId, member.name])), [sessionState.members]);
   const updatePreferences = (next: ListPreferences) => setPreferences(id, next);
   const applyNotificationStatus = (status: NotificationStatus) => {
@@ -194,7 +227,7 @@ export function ListPage({ id }: { id: string }) {
       title: list.name,
       actions: [
         { icon: 'share', label: 'Invite people…', onSelect: () => openShare({ list }) },
-        { icon: 'sort', label: 'Sort and group items…', onSelect: () => openSort({ preferences, onApply: updatePreferences }) },
+        { icon: 'sort', label: 'Sort and group items…', onSelect: () => openSort({ preferences: displayPreferences, onApply: updatePreferences }) },
         notificationAction,
         { icon: 'edit', label: 'Rename list', onSelect: () => openPrompt({
           title: 'Rename list',
@@ -279,13 +312,24 @@ export function ListPage({ id }: { id: string }) {
         <span className={cn('dot', sessionDotClass(sessionState.status))} aria-hidden="true" />
         <Button type="button" variant="ghost" size="icon" className="icon-btn" aria-label="List options" onClick={openListMenu}><Icon name="dots" /></Button>
       </header>
-      <ul className="items">{items.map((item) => <ItemRow
-        key={item.id}
-        item={item}
-        session={session}
-        askDelete={askDelete}
-        editorName={item.lastEditedBy ? memberNames.get(item.lastEditedBy) : undefined}
-      />)}</ul>
+      <SortableItemList
+        items={items}
+        groupCollected={displayPreferences.groupCollected}
+        revision={sessionState.revision}
+        onReorder={applyReorder}
+        onDragCancel={() => notify('The list changed while you were reordering. Try again.')}
+      >
+        {items.map((item, index) => <ItemRow
+          key={item.id}
+          item={item}
+          session={session}
+          askDelete={askDelete}
+          editorName={item.lastEditedBy ? memberNames.get(item.lastEditedBy) : undefined}
+          onMove={(direction) => moveByKeyboard(item.id, direction)}
+          canMoveUp={index > 0 && (!displayPreferences.groupCollected || Boolean(items[index - 1].collected) === Boolean(item.collected))}
+          canMoveDown={index < items.length - 1 && (!displayPreferences.groupCollected || Boolean(items[index + 1].collected) === Boolean(item.collected))}
+        />)}
+      </SortableItemList>
       {!list.items.length && <div className="empty list-empty show"><div className="big"><Icon name="cart" /></div><p>Nothing here yet.</p><p className="muted">Add your first item with the bar below.</p></div>}
       <form className="addbar" onSubmit={(event) => { event.preventDefault(); void addForm.handleSubmit(); }}>
         <FieldGroup className="contents">

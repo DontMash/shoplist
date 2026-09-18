@@ -50,6 +50,53 @@ describe('Store', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
+  it('persists a complete manual item order and keeps it after reload', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'shoplist-reorder-'));
+    const file = path.join(directory, 'db.sqlite');
+    const store = new Store(file);
+    const list = store.createList('Reorder');
+    const first = store.applyOperation(list.id, {
+      operationId: 'reorder-add-one', kind: 'item:add', actorClientId: 'client-a',
+      payload: { name: 'First' },
+    });
+    const second = store.applyOperation(list.id, {
+      operationId: 'reorder-add-two', kind: 'item:add', actorClientId: 'client-a',
+      payload: { name: 'Second' },
+    });
+    const firstId = first.ack.itemId as string;
+    const secondId = second.ack.itemId as string;
+
+    const reordered = store.applyOperation(list.id, {
+      operationId: 'reorder-items', kind: 'list:reorder', actorClientId: 'client-a',
+      payload: { itemIds: [secondId, firstId] },
+    });
+    expect(reordered.ack).toMatchObject({ status: 'accepted', revision: 3 });
+    expect(reordered.list?.items.map((item) => item.id)).toEqual([secondId, firstId]);
+
+    store.close();
+    const reloaded = new Store(file);
+    expect(reloaded.getList(list.id)?.items.map((item) => item.id)).toEqual([secondId, firstId]);
+    expect(reloaded.applyOperation(list.id, {
+      operationId: 'reorder-invalid-type', kind: 'list:reorder', actorClientId: 'client-a',
+      payload: { itemIds: 'not-an-array' },
+    }).ack).toMatchObject({ status: 'rejected', reason: 'invalid-payload' });
+    expect(reloaded.applyOperation(list.id, {
+      operationId: 'reorder-invalid-entry', kind: 'list:reorder', actorClientId: 'client-a',
+      payload: { itemIds: [secondId, secondId] },
+    }).ack).toMatchObject({ status: 'rejected', reason: 'invalid-payload' });
+    expect(reloaded.applyOperation(list.id, {
+      operationId: 'reorder-partial', kind: 'list:reorder', actorClientId: 'client-a',
+      payload: { itemIds: [firstId, 'missing-item'] },
+    }).ack).toMatchObject({ status: 'accepted', revision: 4 });
+    expect(reloaded.getList(list.id)?.items.map((item) => item.id)).toEqual([firstId, secondId]);
+    expect(reloaded.applyOperation(list.id, {
+      operationId: 'reorder-noop', kind: 'list:reorder', actorClientId: 'client-a',
+      payload: { itemIds: [firstId, secondId] },
+    }).ack).toMatchObject({ status: 'rejected', reason: 'invalid-operation', revision: 4 });
+    reloaded.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+
   it('persists revisions and idempotent operation outcomes', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'shoplist-operations-'));
     const file = path.join(directory, 'db.sqlite');
