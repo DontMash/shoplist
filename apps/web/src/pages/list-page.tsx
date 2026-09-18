@@ -1,3 +1,4 @@
+import { unstable_batchedUpdates as batch } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useLiveQuery } from '@tanstack/react-db';
 import { useQueryClient } from '@tanstack/react-query';
@@ -167,10 +168,19 @@ export function ListPage({ id }: { id: string }) {
   const displayPreferences = rejectedReorder?.previousPreferences || preferences;
   const items = useMemo(() => sortItems(list?.items || [], displayPreferences), [displayPreferences, list]);
   const applyReorder = useCallback((itemIds: string[]) => {
-    const operationId = session.reorderItems(itemIds);
-    if (!operationId) return;
-    pendingReorder.current = { operationId, previousPreferences: displayPreferences };
-    setPreferences(id, { ...displayPreferences, sort: 'manual' });
+    const previousPreferences = displayPreferences;
+    pendingReorder.current = { operationId: '', previousPreferences };
+    let operationId: string | null = null;
+    batch(() => {
+      setPreferences(id, { ...previousPreferences, sort: 'manual' });
+      operationId = session.reorderItems(itemIds);
+    });
+    if (!operationId) {
+      pendingReorder.current = null;
+      batch(() => setPreferences(id, previousPreferences));
+      return;
+    }
+    pendingReorder.current.operationId = operationId;
   }, [displayPreferences, id, session, setPreferences]);
   const moveByKeyboard = useCallback((itemId: string, direction: 'up' | 'down') => {
     const index = items.findIndex((item) => item.id === itemId);

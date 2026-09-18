@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import Sortable from 'sortablejs';
-import type { ListItem } from '../../lib/list';
+import { moveItem, type ListItem } from '../../lib/list';
 
 interface SortableItemListProps {
   items: ListItem[];
@@ -10,12 +10,6 @@ interface SortableItemListProps {
   onDragStateChange?: (dragging: boolean) => void;
   onDragCancel?: () => void;
   children: ReactNode;
-}
-
-function itemIds(element: HTMLElement): string[] {
-  return Array.from(element.children)
-    .map((child) => child.getAttribute('data-id'))
-    .filter((id): id is string => Boolean(id));
 }
 
 function sameOrder(left: string[], right: string[]): boolean {
@@ -52,7 +46,7 @@ export function SortableItemList({
       filter: 'input',
       onStart: (event) => {
         draggingRef.current = true;
-        originalIdsRef.current = itemIds(event.from);
+        originalIdsRef.current = latestRef.current.items.map((item) => item.id);
         latestRef.current.onDragStateChange?.(true);
       },
       onMove: (event) => {
@@ -62,13 +56,14 @@ export function SortableItemList({
         return draggedCollected === relatedCollected;
       },
       onEnd: (event) => {
-        const nextIds = itemIds(event.to);
         const originalIds = originalIdsRef.current;
         const wasCanceled = !draggingRef.current;
         draggingRef.current = false;
         originalIdsRef.current = [];
         latestRef.current.onDragStateChange?.(false);
-        if (wasCanceled || sameOrder(originalIds, nextIds)) return;
+        if (wasCanceled || event.oldIndex === undefined || event.newIndex === undefined) return;
+        const nextIds = moveItem(latestRef.current.items, event.oldIndex, event.newIndex).map((item) => item.id);
+        if (sameOrder(originalIds, nextIds)) return;
         latestRef.current.onReorder(nextIds);
       },
     });

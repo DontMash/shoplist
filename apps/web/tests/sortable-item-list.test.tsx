@@ -34,7 +34,7 @@ describe('sortable item list', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it('commits the DOM order only when a drag ends', () => {
+  it('commits the React item order when a drag ends', () => {
     const onReorder = vi.fn();
     const view = render(
       <SortableItemList items={items} groupCollected revision={0} onReorder={onReorder}>
@@ -44,9 +44,8 @@ describe('sortable item list', () => {
     );
     const list = view.container.querySelector('ul')!;
     sortableOptions.current?.onStart({ from: list });
-    const first = list.children[0];
-    list.append(first);
-    sortableOptions.current?.onEnd({ to: list });
+    list.append(list.children[0]);
+    sortableOptions.current?.onEnd({ to: list, oldIndex: 0, newIndex: 1 });
 
     expect(onReorder).toHaveBeenCalledWith(['two', 'one']);
   });
