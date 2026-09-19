@@ -7,7 +7,12 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 
 export default mergeConfig(sharedConfig, defineConfig({
   resolve: {
-    alias: { '@': path.resolve(root, 'src') },
+    alias: {
+      '@': path.resolve(root, 'src'),
+      // Vite provides this module only during a PWA build. Tests replace the
+      // shim with a mocked registration function at the update-manager seam.
+      'virtual:pwa-register': path.resolve(root, 'tests/pwa-register.ts'),
+    },
   },
   test: {
     environment: 'jsdom',

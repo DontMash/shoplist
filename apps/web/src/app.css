@@ -108,6 +108,21 @@
   min-height: 100dvh;
 }
 
+.update-banner {
+  position: fixed;
+  z-index: 20;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 50%;
+  width: min(calc(100% - 24px), 536px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.update-banner-copy { min-width: 0; flex: 1; }
+.update-banner-copy [data-slot="alert-description"] { margin-top: 3px; }
+.update-banner-actions { display: flex; flex: none; align-items: center; gap: 4px; }
+
 button, input { font: inherit; color: inherit; }
 input { min-width: 0; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }

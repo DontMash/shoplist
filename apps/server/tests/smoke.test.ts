@@ -6,6 +6,7 @@ import path from 'node:path';
 import WebSocket from 'ws';
 import {
   createApp,
+  frontendCacheControl,
   sameOrigin,
   startServer,
   type RunningServer,
@@ -305,6 +306,14 @@ describe('Store', () => {
 
 
 describe('server helpers', () => {
+  it('uses revalidation for release discovery and immutable caching for hashed assets', () => {
+    expect(frontendCacheControl('/')).toBe('no-cache');
+    expect(frontendCacheControl('/manifest.webmanifest')).toBe('no-cache');
+    expect(frontendCacheControl('/service-worker.js')).toBe('no-cache');
+    expect(frontendCacheControl('/app.js')).toBe('no-cache');
+    expect(frontendCacheControl('/assets/list-abc12345.js')).toBe('public, max-age=31536000, immutable');
+  });
+
   it('validates browser origins and proxy forwarding', () => {
     const request = new Request('http://example.test/healthz', { headers: { host: 'example.test' } });
     expect(sameOrigin(request)).toBe(true);
@@ -344,8 +353,12 @@ describe('Hono application and native realtime boundaries', () => {
 
   beforeAll(async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), 'shoplist-server-'));
-    await mkdir(path.join(directory, 'public'));
+    await mkdir(path.join(directory, 'public', 'assets'), { recursive: true });
     await writeFile(path.join(directory, 'public', 'index.html'), '<!doctype html><title>Shoplist</title>');
+    await writeFile(path.join(directory, 'public', 'manifest.webmanifest'), '{}');
+    await writeFile(path.join(directory, 'public', 'service-worker.js'), 'self;');
+    await writeFile(path.join(directory, 'public', 'app.js'), 'app;');
+    await writeFile(path.join(directory, 'public', 'assets', 'chunk-abc12345.js'), 'chunk;');
     await new Promise<void>((resolve) => {
       running = startServer({
         host: '127.0.0.1',
@@ -409,6 +422,12 @@ describe('Hono application and native realtime boundaries', () => {
     const shell = await fetch(`${base}/`);
     expect(shell.status).toBe(200);
     expect(await shell.text()).toContain('<title>Shoplist</title>');
+    expect(shell.headers.get('cache-control')).toBe('no-cache');
+    expect((await fetch(`${base}/manifest.webmanifest`)).headers.get('cache-control')).toBe('no-cache');
+    expect((await fetch(`${base}/service-worker.js`)).headers.get('cache-control')).toBe('no-cache');
+    expect((await fetch(`${base}/app.js`)).headers.get('cache-control')).toBe('no-cache');
+    expect((await fetch(`${base}/assets/chunk-abc12345.js`)).headers.get('cache-control'))
+      .toBe('public, max-age=31536000, immutable');
     expect((await fetch(`${base}/..%2f..%2fserver.js`)).status).toBeGreaterThanOrEqual(400);
 
     // Documentation and the generated specification are public read-only

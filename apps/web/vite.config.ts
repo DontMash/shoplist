@@ -11,12 +11,12 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    // Generates manifest.webmanifest + a Workbox service worker (sw.js) at
+    // Generates manifest.webmanifest + a Workbox service worker at
     // build time and injects the manifest link into index.html.
     VitePWA({
-      // The service worker activates as soon as an update is found; the new
-      // shell is served on the next visit/reload.
-      registerType: 'autoUpdate',
+      // Keep a replacement worker waiting until the participant explicitly
+      // confirms the destructive all-client reload.
+      registerType: 'prompt',
       // Registration lives in src/main.tsx via `virtual:pwa-register`.
       injectRegister: null,
       // Use a source service worker so it can handle Web Push events as well

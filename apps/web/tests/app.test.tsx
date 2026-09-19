@@ -10,6 +10,7 @@ import { useDialogStore } from '../src/stores/dialog-store';
 import { useNotificationStore } from '../src/stores/notification-store';
 import { useParticipantStore } from '../src/stores/participant-store';
 import { useSavedListsStore } from '../src/stores/saved-lists-store';
+import type { AvailableUpdate, UpdateManager } from '../src/lib/update-manager-types';
 
 function TestRouter({ children }: { children: ReactNode }) {
   const [location, setLocation] = useState('/');
@@ -21,12 +22,30 @@ function TestRouter({ children }: { children: ReactNode }) {
   );
 }
 
-function renderApp() {
+function makeUpdateManager() {
+  let listener: ((update: AvailableUpdate) => void) | undefined;
+  const manager: UpdateManager = {
+    register: vi.fn(),
+    subscribe: vi.fn((next) => {
+      listener = next;
+      return () => { listener = undefined; };
+    }),
+    checkForUpdate: vi.fn(async () => {}),
+    activateWaitingWorker: vi.fn(async () => {}),
+    dispose: vi.fn(),
+  };
+  return {
+    manager,
+    announce: (id: unknown) => act(() => listener?.({ id })),
+  };
+}
+
+function renderApp(updateManager?: UpdateManager) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
       <TestRouter>
-        <App />
+        <App updateManager={updateManager} />
       </TestRouter>
     </QueryClientProvider>,
   );
@@ -103,5 +122,56 @@ describe('application boundary', () => {
     fireEvent.click(screen.getByTestId('navigate-away'));
 
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'New list' })).not.toBeInTheDocument());
+  });
+
+  it('shows, dismisses, and restores a waiting update after returning to the foreground', () => {
+    const updates = makeUpdateManager();
+    renderApp(updates.manager);
+    updates.announce('release-one');
+
+    expect(screen.getByRole('region', { name: 'Shoplist update available' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('region', { name: 'Shoplist update available' })).not.toBeInTheDocument();
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    fireEvent(document, new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    fireEvent(document, new Event('visibilitychange'));
+
+    expect(screen.getByRole('region', { name: 'Shoplist update available' })).toBeInTheDocument();
+  });
+
+  it('shows a different waiting release even after the earlier one was dismissed', () => {
+    const updates = makeUpdateManager();
+    renderApp(updates.manager);
+    updates.announce('release-one');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('region', { name: 'Shoplist update available' })).not.toBeInTheDocument();
+
+    updates.announce('release-two');
+    expect(screen.getByRole('region', { name: 'Shoplist update available' })).toBeInTheDocument();
+  });
+
+  it('asks for confirmation before activating every client and offers retry after failure', async () => {
+    const updates = makeUpdateManager();
+    vi.mocked(updates.manager.activateWaitingWorker).mockRejectedValueOnce(new Error('activation failed'));
+    renderApp(updates.manager);
+    updates.announce('release-one');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(screen.getByRole('heading', { name: 'Update Shoplist?' })).toBeInTheDocument();
+    expect(screen.getByText(/every open tab/)).toBeInTheDocument();
+    expect(screen.getByText(/unsaved or unsynced changes/)).toBeInTheDocument();
+    expect(updates.manager.activateWaitingWorker).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('region', { name: 'Shoplist update available' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload all tabs' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('could not activate'));
+    expect(updates.manager.activateWaitingWorker).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(updates.manager.activateWaitingWorker).toHaveBeenCalledTimes(2));
   });
 });

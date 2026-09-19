@@ -163,6 +163,20 @@ export function sameOrigin(request: Request, publicOrigin?: string): boolean {
   }
 }
 
+const REVALIDATE_CACHE_CONTROL = 'no-cache';
+const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+const CONTENT_HASHED_ASSET = /^\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.[^/]+$/;
+
+/**
+ * Frontend release discovery depends on the document, manifest, worker, and
+ * stable-name assets being revalidated. Vite's content-hashed assets can stay
+ * immutable because a changed file gets a new URL.
+ */
+export function frontendCacheControl(pathname: string): string {
+  const path = pathname.split('?')[0] || '/';
+  return CONTENT_HASHED_ASSET.test(path) ? IMMUTABLE_CACHE_CONTROL : REVALIDATE_CACHE_CONTROL;
+}
+
 function json(c: Context, status: number, body: unknown, cache = 'no-store'): Response {
   c.header('Cache-Control', cache);
   return c.json(body, status as ContentfulStatusCode);
@@ -285,6 +299,16 @@ function createAppWithEnv(options: AppOptions, environment: ServerEnv): Shoplist
   app.all('/api/*', sameOriginMiddleware(publicOrigin), handleOpenApi);
 
   app.get('/favicon.ico', (c) => c.redirect('/icons/favicon.svg', 302));
+
+  // The frontend shell, worker, manifest, and stable-name assets must be
+  // revalidated so a service-worker update check can discover a deployment.
+  // Content-hashed assets remain efficiently cacheable for their lifetime.
+  app.use('*', async (c, next) => {
+    if (c.req.method === 'GET' || c.req.method === 'HEAD') {
+      c.header('Cache-Control', frontendCacheControl(c.req.path));
+    }
+    return next();
+  });
 
   // The Node static middleware safely confines requests to publicDir and
   // returns 404 for missing files.

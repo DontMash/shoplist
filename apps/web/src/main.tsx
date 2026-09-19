@@ -1,10 +1,10 @@
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { registerSW } from 'virtual:pwa-register';
 import { Router } from 'wouter';
 import { useHashLocation } from 'wouter/use-hash-location';
 import './app.css';
 import { App } from './app';
+import { createUpdateManager } from './lib/update-manager';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -15,7 +15,7 @@ const queryClient = new QueryClient({
   },
 });
 
-registerSW({ immediate: true });
+const updateManager = createUpdateManager();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('The application root is missing');
@@ -50,7 +50,7 @@ made with ♥  by https://www.soren.codes
 createRoot(root).render(
   <QueryClientProvider client={queryClient}>
     <Router hook={useHashLocation}>
-      <App />
+      <App updateManager={updateManager} />
     </Router>
   </QueryClientProvider>,
 );
